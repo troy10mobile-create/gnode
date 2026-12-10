@@ -1,0 +1,372 @@
+{
+  "format": "ogenesis-progressive-message-v1",
+  "network": "OGENESIS-TEST",
+  "prune_interval": 10,
+  "first_statement_prune_sequence": 2,
+  "first_statement_completion_height": 20,
+  "final_message_completion_height": 51,
+  "statement_count": 6,
+  "statements": [
+    {
+      "statement_id": 1,
+      "text": "Hi there everyone :).",
+      "start_height": 1,
+      "completion_height": 20,
+      "completion_prune_sequence": 2,
+      "tokens": [
+        "Hi",
+        "there",
+        "everyone",
+        ":)."
+      ]
+    },
+    {
+      "statement_id": 2,
+      "text": "Welcome to OGENESIS, the new crypto.",
+      "start_height": 21,
+      "completion_height": 26,
+      "completion_prune_sequence": null,
+      "tokens": [
+        "Welcome",
+        "to",
+        "OGENESIS,",
+        "the",
+        "new",
+        "crypto."
+      ]
+    },
+    {
+      "statement_id": 3,
+      "text": "Full name is OGENESIS if you're asking btw.",
+      "start_height": 27,
+      "completion_height": 32,
+      "completion_prune_sequence": null,
+      "tokens": [
+        "Full",
+        "name",
+        "is",
+        "OGENESIS",
+        "if",
+        "you're",
+        "asking",
+        "btw."
+      ]
+    },
+    {
+      "statement_id": 4,
+      "text": "Oh and I'm who cares bruh :).",
+      "start_height": 33,
+      "completion_height": 39,
+      "completion_prune_sequence": null,
+      "tokens": [
+        "Oh",
+        "and",
+        "I'm",
+        "who",
+        "cares",
+        "bruh",
+        ":)."
+      ]
+    },
+    {
+      "statement_id": 5,
+      "text": "Alright, see you all in the future.",
+      "start_height": 40,
+      "completion_height": 45,
+      "completion_prune_sequence": null,
+      "tokens": [
+        "Alright,",
+        "see",
+        "you",
+        "all",
+        "in",
+        "the",
+        "future."
+      ]
+    },
+    {
+      "statement_id": 6,
+      "text": "End message.",
+      "start_height": 46,
+      "completion_height": 51,
+      "completion_prune_sequence": null,
+      "tokens": [
+        "End",
+        "message."
+      ]
+    }
+  ],
+  "block_assignments": [
+    {
+      "height": 1,
+      "words": [
+        "Hi"
+      ]
+    },
+    {
+      "height": 2,
+      "words": []
+    },
+    {
+      "height": 3,
+      "words": []
+    },
+    {
+      "height": 4,
+      "words": []
+    },
+    {
+      "height": 5,
+      "words": []
+    },
+    {
+      "height": 6,
+      "words": []
+    },
+    {
+      "height": 7,
+      "words": [
+        "there"
+      ]
+    },
+    {
+      "height": 8,
+      "words": []
+    },
+    {
+      "height": 9,
+      "words": []
+    },
+    {
+      "height": 10,
+      "words": []
+    },
+    {
+      "height": 11,
+      "words": []
+    },
+    {
+      "height": 12,
+      "words": []
+    },
+    {
+      "height": 13,
+      "words": []
+    },
+    {
+      "height": 14,
+      "words": [
+        "everyone"
+      ]
+    },
+    {
+      "height": 15,
+      "words": []
+    },
+    {
+      "height": 16,
+      "words": []
+    },
+    {
+      "height": 17,
+      "words": []
+    },
+    {
+      "height": 18,
+      "words": []
+    },
+    {
+      "height": 19,
+      "words": []
+    },
+    {
+      "height": 20,
+      "words": [
+        ":)."
+      ]
+    },
+    {
+      "height": 21,
+      "words": [
+        "Welcome"
+      ]
+    },
+    {
+      "height": 22,
+      "words": [
+        "to"
+      ]
+    },
+    {
+      "height": 23,
+      "words": [
+        "OGENESIS,"
+      ]
+    },
+    {
+      "height": 24,
+      "words": [
+        "the"
+      ]
+    },
+    {
+      "height": 25,
+      "words": [
+        "new"
+      ]
+    },
+    {
+      "height": 26,
+      "words": [
+        "crypto."
+      ]
+    },
+    {
+      "height": 27,
+      "words": [
+        "Full"
+      ]
+    },
+    {
+      "height": 28,
+      "words": [
+        "name",
+        "is"
+      ]
+    },
+    {
+      "height": 29,
+      "words": [
+        "OGENESIS"
+      ]
+    },
+    {
+      "height": 30,
+      "words": [
+        "if"
+      ]
+    },
+    {
+      "height": 31,
+      "words": [
+        "you're",
+        "asking"
+      ]
+    },
+    {
+      "height": 32,
+      "words": [
+        "btw."
+      ]
+    },
+    {
+      "height": 33,
+      "words": [
+        "Oh"
+      ]
+    },
+    {
+      "height": 34,
+      "words": [
+        "and"
+      ]
+    },
+    {
+      "height": 35,
+      "words": [
+        "I'm"
+      ]
+    },
+    {
+      "height": 36,
+      "words": [
+        "who"
+      ]
+    },
+    {
+      "height": 37,
+      "words": [
+        "cares"
+      ]
+    },
+    {
+      "height": 38,
+      "words": [
+        "bruh"
+      ]
+    },
+    {
+      "height": 39,
+      "words": [
+        ":)."
+      ]
+    },
+    {
+      "height": 40,
+      "words": [
+        "Alright,"
+      ]
+    },
+    {
+      "height": 41,
+      "words": [
+        "see"
+      ]
+    },
+    {
+      "height": 42,
+      "words": [
+        "you"
+      ]
+    },
+    {
+      "height": 43,
+      "words": [
+        "all",
+        "in"
+      ]
+    },
+    {
+      "height": 44,
+      "words": [
+        "the"
+      ]
+    },
+    {
+      "height": 45,
+      "words": [
+        "future."
+      ]
+    },
+    {
+      "height": 46,
+      "words": [
+        "End"
+      ]
+    },
+    {
+      "height": 47,
+      "words": []
+    },
+    {
+      "height": 48,
+      "words": []
+    },
+    {
+      "height": 49,
+      "words": []
+    },
+    {
+      "height": 50,
+      "words": []
+    },
+    {
+      "height": 51,
+      "words": [
+        "message."
+      ]
+    }
+  ],
+  "post_final_message_rule": "no_new_message_fragments",
+  "pruning_payload_rule": "each_pruning_block_contains_full_accumulated_readable_message"
+}
