@@ -66,6 +66,7 @@ class Blockchain:
         self._mining_lock = threading.Lock()
         self._mining_cancel = threading.Event()
         self._load_archive_hashes()
+        self._ensure_archive_metadata(load_existing=True)
         self.load()
 
     # ---------------------------- Persistence ----------------------------
@@ -321,12 +322,49 @@ class Blockchain:
         print(f"[Blockchain] Genesis block created → {genesis.hash[:16]}...")
 
     # ------------------------------ Archive ------------------------------
-    def _ensure_archive_metadata(self):
-        if not self.archive_meta_file.exists():
-            meta = {"enabled": self.archive_enabled, "complete_from_genesis": False,
-                    "first_height": None, "last_height": None,
-                    "note": "Local archival copy only; never used for node synchronization."}
+    def _ensure_archive_metadata(self, load_existing: bool = False):
+        if self.archive_meta_file.exists():
+            if load_existing:
+                try:
+                    meta = json.loads(self.archive_meta_file.read_text(encoding="utf-8"))
+                    self.archive_enabled = bool(meta.get("enabled", self.archive_enabled))
+                except (OSError, ValueError, TypeError):
+                    pass
+            return
+        meta = {"enabled": self.archive_enabled, "complete_from_genesis": False,
+                "first_height": None, "last_height": None,
+                "note": "Local archival copy only; never used for node synchronization."}
+        self._write_archive_meta(meta)
+
+    def set_archive_enabled(self, enabled: bool) -> dict:
+        """Persist the archival-node switch and begin recording available blocks.
+
+        Enabling after pruning cannot restore block bodies that have already
+        been deleted. It copies every block still retained locally, then records
+        future blocks as they are accepted/mined.
+        """
+        enabled = bool(enabled)
+        self.archive_enabled = enabled
+        self._ensure_archive_metadata()
+        try:
+            meta = json.loads(self.archive_meta_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            meta = {"enabled": enabled, "complete_from_genesis": False,
+                    "first_height": None, "last_height": None}
+        meta["enabled"] = enabled
+        if enabled:
+            meta["note"] = (
+                "Local export of blocks available when archival was enabled plus future observed blocks. "
+                "Previously pruned history cannot be recovered automatically. Archive is never used for peer sync."
+            )
             self._write_archive_meta(meta)
+            self._explorer_archive_cache = None
+            for block in self.chain:
+                self._archive_block(block)
+        else:
+            meta["note"] = "Archival recording disabled. Existing archive file is preserved."
+            self._write_archive_meta(meta)
+        return self.archive_status()
 
     def _write_archive_meta(self, meta: dict):
         tmp = self.archive_meta_file.with_suffix(".tmp")
@@ -867,25 +905,28 @@ class Blockchain:
         checkpoint = self.latest_checkpoint(self.chain)
         if not checkpoint:
             return
-        # Keep Genesis, the previous checkpoint (when available), and enough
-        # blocks before that checkpoint to reconstruct its immature rewards.
-        # This supports replay from the previous snapshot without retaining
-        # Genesis-to-tip history.
-        checkpoints = [b for b in self.chain if b.snapshot_root or any(t.sender == "PRUNE" for t in b.transactions)]
-        backup_checkpoint = checkpoints[-2] if len(checkpoints) >= 2 else None
-        target_floor = ((backup_checkpoint.index if backup_checkpoint else checkpoint.index)
-                        - COINBASE_MATURITY + 1)
-        older_checkpoints = [b for b in checkpoints[:-1] if b.index <= target_floor]
-        recovery_base = older_checkpoints[-1] if older_checkpoints else None
-        # Without an older checkpoint to anchor a compacted gap, keep the
-        # full prefix. This is temporary: a later checkpoint provides the
-        # recovery anchor needed to prune safely.
-        floor = recovery_base.index if recovery_base else 1
+        checkpoints = [b for b in self.chain
+                       if b.snapshot_root or any(t.sender == "PRUNE" for t in b.transactions)]
+        # Keep the immediately previous committed checkpoint as the recovery
+        # base. At the FIRST checkpoint, the just-written snapshot is also
+        # copied to previous_snapshot.json, so the node can safely compact to
+        # Genesis + that checkpoint + the live tail immediately. The old
+        # implementation searched for a checkpoint *before* the previous
+        # checkpoint's maturity window; with a 10-block interval and 5-block
+        # maturity this condition could never be met until height 30.
+        recovery_checkpoint = checkpoints[-2] if len(checkpoints) >= 2 else checkpoint
+        # Keep the maturity window immediately before the recovery checkpoint.
+        # For the first checkpoint at #10 with 5-block maturity this means
+        # Genesis + blocks #7–#10. The first retained non-Genesis block is a
+        # compacted anchor: its parent is pruned, but its own PoW and carried
+        # parent timing/difficulty context remain checkable. Later checkpoints
+        # preserve the same overlap while advancing the recovery base.
+        floor = max(1, recovery_checkpoint.index - COINBASE_MATURITY + 2)
         kept = [self.chain[0]] + [b for b in self.chain if b.index >= floor]
         if len(kept) != len(self.chain):
             removed = len(self.chain) - len(kept)
             self.chain = kept
-            print(f"[Blockchain] Pruned {removed} historical blocks; retained checkpoint #{checkpoint.index}.")
+            print(f"[Blockchain] Pruned {removed} historical blocks; retained maturity/recovery overlap from #{floor} and latest checkpoint #{checkpoint.index}.")
 
     # -------------------------- Validation / sync -------------------------
     @staticmethod
@@ -917,6 +958,8 @@ class Blockchain:
             if current.index <= last_height:
                 return False
             is_checkpoint = bool(current.snapshot_root) or any(tx.sender == "PRUNE" for tx in current.transactions)
+            is_compacted_anchor = (position == 1 and prev.index == 0 and current.index > 1
+                                   and any(b.snapshot_root for b in chain[position:]))
             marker = current.coinbase_maturity_activation_height
             if marker is None:
                 if active_maturity_height is not None:
@@ -933,7 +976,7 @@ class Blockchain:
                     # after that activation block has been pruned.
                     if current.index == prev.index + 1 and marker != current.index:
                         return False
-                    if current.index != prev.index + 1 and not is_checkpoint:
+                    if current.index != prev.index + 1 and not (is_checkpoint or is_compacted_anchor):
                         return False
                     active_maturity_height = marker
                 elif marker != active_maturity_height:
@@ -941,18 +984,23 @@ class Blockchain:
             if current.index == prev.index + 1:
                 if current.previous_hash != prev.hash:
                     return False
-            elif not (prev.index == 0 and is_checkpoint):
+            elif not (prev.index == 0 and (is_checkpoint or is_compacted_anchor)):
                 return False
             if current.parent_difficulty is not None and current.parent_previous_timestamp is not None:
                 if current.index == prev.index + 1:
                     if (not math.isclose(float(current.parent_difficulty), float(prev.difficulty), abs_tol=1e-6)
                             or current.parent_previous_timestamp != prev.previous_timestamp):
                         return False
-                elif not is_checkpoint:
+                elif not (is_checkpoint or is_compacted_anchor):
                     return False
-                # At a compacted checkpoint, validate its difficulty using the
-                # parent's carried context, even though that parent was pruned.
+                # At a compacted checkpoint/anchor, validate its difficulty
+                # using the parent's carried context, even though that parent was pruned.
                 elapsed = float(current.previous_timestamp or 0) - float(current.parent_previous_timestamp)
+                if is_compacted_anchor and not (
+                    current.timestamp > float(current.previous_timestamp or 0)
+                    and float(current.previous_timestamp or 0) > float(current.parent_previous_timestamp)
+                ):
+                    return False
                 if current.index > 2:
                     if elapsed <= 0:
                         adjustment = 0.25
