@@ -1,4 +1,4 @@
-# OGENESIS (OG) Account-Balance Blockchain Node — v0.7.0
+# OGENESIS (OG) Account-Balance Blockchain Node — v0.7.1
 
 This is an experimental peer-to-peer blockchain prototype using an **account-balance ledger** and custom pruning snapshots. It is not Bitcoin's UTXO model. Every independently deployed node keeps its own local chain/state files and discovers peers dynamically; the software does not assume a fixed number of nodes.
 
@@ -34,7 +34,7 @@ cp .env.example .env
 python -m app.main
 ```
 
-On Render, the node uses `RENDER_EXTERNAL_URL` automatically unless `PUBLIC_URL` is explicitly set. Each deployment needs its own persistent storage if you expect its chain and wallet to survive restarts. Render ephemeral disk may be lost on service replacement; keep external backups of `DATA_DIR`.
+On Render, the node uses `RENDER_EXTERNAL_URL` automatically unless `PUBLIC_URL` is explicitly set. Use the start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Each deployment needs its own persistent storage if you expect its chain and wallet to survive restarts. Render ephemeral disk may be lost on service replacement; keep external backups of `DATA_DIR`.
 
 ## Important settings
 
@@ -44,14 +44,15 @@ On Render, the node uses `RENDER_EXTERNAL_URL` automatically unless `PUBLIC_URL`
 | `NETWORK_SECRET` | Shared discovery secret |
 | `NETWORK_ID` | Network identifier |
 | `PUBLIC_URL` | Optional public URL override |
-| `HTTP_PORT` | HTTP API port (default 8332) |
+| `HTTP_PORT` | HTTP API port (default 8332; Render start command should use `$PORT`) |
+| `MINING_ENABLED` | Allows or blocks manual/continuous mining controls (default `true`) |
 | `INITIAL_DIFFICULTY` | Initial difficulty units |
 | `BLOCK_TIME_TARGET` | Target block interval in seconds (default 120) |
 | `INITIAL_BLOCK_REWARD` | Initial block reward |
 | `COINBASE_MATURITY` | Number of blocks before a mining reward can be spent (default 5) |
-| `PRUNE_INTERVAL` | Checkpoint interval (default 10 blocks) |
+| `PRUNE_INTERVAL` | Checkpoint interval; this fixed message-protocol build requires `10` |
 | `DATA_DIR` | Local node data directory |
-| `ARCHIVE_HISTORY` | Optional local archival copy; increases storage use |
+| `ARCHIVE_HISTORY` | Initial archival setting; can also be toggled in the dashboard and is persisted in `archive_history.meta.json` |
 
 ## API highlights
 
@@ -64,6 +65,10 @@ On Render, the node uses `RENDER_EXTERNAL_URL` automatically unless `PUBLIC_URL`
 - `GET /api/block/{height-or-hash}`
 - `GET /api/address/{address}`
 - `GET /api/message-rewards`
+- `POST /api/message-rewards/calculate` with `completion_block_hash` and `fifth_block_hash`
+- `GET /api/archive/status`
+- `POST /api/archive/toggle` with `{"enabled": true}` or `{"enabled": false}`
+- `GET /api/archive/download`
 - `GET /api/transactions?limit=50&offset=0`
 - `GET /api/transaction/{txid}`
 - `GET /api/snapshot`
@@ -100,7 +105,7 @@ If a miner receives a 50 OG reward in block `#10` and maturity is 5, that reward
 
 ## Known limitations — read before deployment
 - **Deep reorganization across already-pruned checkpoints is not fully implemented.** A finalized-checkpoint/deep-reorg policy is still required before production use.
-- A snapshot root proves that snapshot bytes match the checkpoint commitment. It cannot, by itself, mathematically prove every state transition or all historical accumulated work from blocks that have already been deleted. The checkpoint therefore creates an explicit historical trust boundary. The retained checkpoint overlap is also sized to preserve the recent coinbase history needed for maturity checks and previous-snapshot recovery.
+- A snapshot root proves that snapshot bytes match the checkpoint commitment. It cannot, by itself, mathematically prove every state transition or all historical accumulated work from blocks that have already been deleted. The checkpoint therefore creates an explicit historical trust boundary. The retained checkpoint overlap preserves the previous committed snapshot and recent coinbase history needed for maturity checks and recovery. The first checkpoint at height 10 now compacts immediately while preserving the recent maturity window. The first retained non-Genesis header is treated as a compacted anchor and its carried parent timing/difficulty context is checked; subsequent checkpoints retain the previous checkpoint and its maturity overlap as the recovery base.
 - Amounts still use Python floating-point values rounded to eight decimal places; this is not yet an integer-satoshi ledger.
 - Transaction replay/nonce protection across pruning is not fully implemented.
 - The HTTP API has no authentication. `/api/send` signs with the node's local wallet. Do not expose a node holding valuable funds or keys to an untrusted public network.
@@ -108,9 +113,14 @@ If a miner receives a 50 OG reward in block `#10` and maturity is 5, that reward
 - Reward derivation, peer block acceptance, a 61-block issuance/pruning/restart test, and a branch-change test that replaces the reward address when H/H+5 hashes change were run locally. Live multi-node Render consensus and network-partition testing remain outstanding.
 - Ordinary wallet ECDSA transaction signing/verification still depends on the listed `ecdsa` and `base58` requirements; install all requirements before deployment.
 
-This is a development build, not production-ready financial software. Use test balances only.
+This is a development/test build, not production-ready financial software. Use test balances only.
 
-## OGENESIS progressive message protocol (v0.7.0)
+## v0.7.1 pruning behavior
+With `PRUNE_INTERVAL=10`, pruning checkpoints are heights 10, 20, 30, and so on. The node compacts immediately after validating and persisting the checkpoint snapshot. At height 10 it keeps Genesis and the maturity overlap (#7–#10); at height 20 it keeps Genesis, the previous checkpoint's overlap (#7–#10), and blocks #11–#20; at height 30 it advances the recovery base to checkpoint #20, retains its maturity overlap (#17–#20), and removes blocks #7–#16. The current and previous snapshots are retained separately. The dashboard reports the latest checkpoint, next checkpoint distance, and retained chain length.
+
+Use the supplied `.env.example` as the complete environment template. Copy it to `.env`, replace `NETWORK_SECRET`, and keep `PRUNE_INTERVAL=10` because the message schedule is fixed to that interval. The dashboard archival switch persists its setting in the node data directory; it is not necessary to redeploy just to enable or disable archival recording.
+
+## OGENESIS progressive message protocol (v0.7.1)
 
 This build includes the fixed, release-time message schedule for the current
 OGENESIS test network message. Nodes do not generate or distribute the schedule. The official
