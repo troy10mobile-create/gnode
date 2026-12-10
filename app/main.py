@@ -26,9 +26,9 @@ peer_manager = PeerManager(blockchain)
 async def lifespan(app: FastAPI):
     # Startup
     print("=" * 50)
-    print("  Blockchain Node starting...")
+    print("  OGENESIS Node starting...")
     print(f"  Address : {wallet.address}")
-    print(f"  Height  : {len(blockchain.chain)}")
+    print(f"  Height  : {blockchain.height}")
     print("=" * 50)
 
     # Determine this node's externally reachable URL.
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
     print("[Node] Shutting down...")
 
 
-app = FastAPI(title="Blockchain Node", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="OGENESIS Node", version="0.7.0", lifespan=lifespan)
 
 # Mount static assets and browser interface
 static_dir = Path(__file__).parent.parent / "static"
