@@ -95,6 +95,16 @@ class PeerManager:
             print(f"[P2P] Failed to fetch snapshot from {peer_url}: {e}")
             return None
 
+    async def request_previous_snapshot(self, peer_url: str) -> Optional[dict]:
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.get(f"{peer_url}/api/snapshot/previous")
+                resp.raise_for_status()
+                return resp.json()
+        except Exception as e:
+            print(f"[P2P] Previous snapshot unavailable from peer: {e}")
+            return None
+
     async def sync_with_peers(self):
         """Synchronize to a peer checkpoint, then replay blocks after it.
 
@@ -110,6 +120,10 @@ class PeerManager:
                 blocks = [Block(**b) for b in remote_chain]
                 checkpoint = self.blockchain.latest_checkpoint(blocks)
                 snapshot = await self.request_snapshot(url) if checkpoint and checkpoint.snapshot_root else None
+                if self.blockchain.recovery_required and checkpoint and checkpoint.snapshot_root:
+                    previous = await self.request_previous_snapshot(url)
+                    if previous and previous.get("height", -1) < checkpoint.index:
+                        snapshot = previous
                 if self.blockchain.replace_chain(blocks, snapshot=snapshot):
                     print(f"[P2P] Synced longer chain from {node_id}")
                     return True
