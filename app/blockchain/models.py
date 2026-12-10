@@ -14,6 +14,12 @@ class Transaction(BaseModel):
     timestamp: float = Field(default_factory=lambda: datetime.now(timezone.utc).timestamp())
     signature: Optional[str] = None
     public_key: Optional[str] = None  # needed for verification
+    tx_type: str = "TRANSFER"
+    statement_id: Optional[int] = None
+    completion_height: Optional[int] = None
+    completion_block_hash: Optional[str] = None
+    fifth_height: Optional[int] = None
+    fifth_block_hash: Optional[str] = None
 
     def compute_txid(self) -> str:
         data = {
@@ -22,6 +28,14 @@ class Transaction(BaseModel):
             "amount": self.amount,
             "timestamp": self.timestamp,
         }
+        # Optional typed-transaction fields are omitted for legacy transfers so
+        # historical transaction IDs remain unchanged.
+        if self.tx_type != "TRANSFER":
+            data.update({"tx_type": self.tx_type, "statement_id": self.statement_id,
+                         "completion_height": self.completion_height,
+                         "completion_block_hash": self.completion_block_hash,
+                         "fifth_height": self.fifth_height,
+                         "fifth_block_hash": self.fifth_block_hash})
         raw = json.dumps(data, sort_keys=True).encode()
         self.txid = hashlib.sha256(raw).hexdigest()
         return self.txid
@@ -36,6 +50,9 @@ class Block(BaseModel):
     # Timestamp of the parent block. Stored in each new block so per-block
     # difficulty adjustment still works after older blocks are pruned.
     previous_timestamp: Optional[float] = None
+    # Parent difficulty context survives pruning of the parent header.
+    parent_previous_timestamp: Optional[float] = None
+    parent_difficulty: Optional[float] = None
     transactions: List[Transaction] = []
     previous_hash: str
     nonce: int = 0
@@ -46,6 +63,16 @@ class Block(BaseModel):
     snapshot_root: str = ""
     snapshot_accounts: int = 0
     cumulative_work: int = 0
+    # The first upgraded block records the activation height for coinbase
+    # maturity. Carrying it in every later header makes activation deterministic
+    # for peers that join later or have different local startup times.
+    coinbase_maturity_activation_height: Optional[int] = None
+    coinbase_maturity_blocks: Optional[int] = None
+    # Preassigned message words are committed into the block hash.
+    message_words: List[str] = []
+    # Pruning blocks commit to the complete accumulated readable message.
+    message_root: str = ""
+    message_reward_root: str = ""
 
     def compute_merkle_root(self) -> str:
         if not self.transactions:
@@ -78,11 +105,24 @@ class Block(BaseModel):
         # Omit these fields for legacy blocks so their historical hashes remain valid.
         if self.previous_timestamp is not None:
             header["previous_timestamp"] = self.previous_timestamp
+        if self.parent_previous_timestamp is not None:
+            header["parent_previous_timestamp"] = self.parent_previous_timestamp
+        if self.parent_difficulty is not None:
+            header["parent_difficulty"] = round(float(self.parent_difficulty), 6)
         if self.snapshot_root:
             header["snapshot_root"] = self.snapshot_root
             header["snapshot_accounts"] = self.snapshot_accounts
         if self.cumulative_work:
             header["cumulative_work"] = self.cumulative_work
+        if self.coinbase_maturity_activation_height is not None:
+            header["coinbase_maturity_activation_height"] = self.coinbase_maturity_activation_height
+            header["coinbase_maturity_blocks"] = self.coinbase_maturity_blocks
+        if self.message_words:
+            header["message_words"] = self.message_words
+        if self.message_root:
+            header["message_root"] = self.message_root
+        if self.message_reward_root:
+            header["message_reward_root"] = self.message_reward_root
         raw = json.dumps(header, sort_keys=True).encode()
         self.hash = hashlib.sha256(raw).hexdigest()
         return self.hash
@@ -92,6 +132,8 @@ class Block(BaseModel):
             "index": self.index,
             "timestamp": self.timestamp,
             "previous_timestamp": self.previous_timestamp,
+            "parent_previous_timestamp": self.parent_previous_timestamp,
+            "parent_difficulty": self.parent_difficulty,
             "transactions": [tx.to_dict() for tx in self.transactions],
             "previous_hash": self.previous_hash,
             "nonce": self.nonce,
@@ -102,4 +144,9 @@ class Block(BaseModel):
             "snapshot_root": self.snapshot_root,
             "snapshot_accounts": self.snapshot_accounts,
             "cumulative_work": self.cumulative_work,
+            "coinbase_maturity_activation_height": self.coinbase_maturity_activation_height,
+            "coinbase_maturity_blocks": self.coinbase_maturity_blocks,
+            "message_words": self.message_words,
+            "message_root": self.message_root,
+            "message_reward_root": self.message_reward_root,
         }
