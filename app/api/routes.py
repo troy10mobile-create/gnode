@@ -10,7 +10,7 @@ from app.blockchain.chain import Blockchain
 from app.wallet.wallet import Wallet
 from app.network.p2p import PeerManager
 from app.network.discovery import DiscoveryClient
-from app.config import PRUNE_INTERVAL, INITIAL_DIFFICULTY, COINBASE_MATURITY, APP_VERSION
+from app.config import PRUNE_INTERVAL, INITIAL_DIFFICULTY, COINBASE_MATURITY, APP_VERSION, MINING_ENABLED
 from app.blockchain.message_protocol import (DEFINITION, DEFINITION_SHA256, expected_message_through, words_for_height, FINAL_MESSAGE_HEIGHT, STATEMENT_RECORDS)
 from app.blockchain.message_rewards import event_for_statement, derive_reward_material, REWARD_AMOUNT as MESSAGE_REWARD_AMOUNT, KEY_DELAY, ISSUANCE_DELAY
 
@@ -40,6 +40,15 @@ class SendTxRequest(BaseModel):
     amount: float
 
 
+class ArchiveToggleRequest(BaseModel):
+    enabled: bool
+
+
+class RewardCalculatorRequest(BaseModel):
+    completion_block_hash: str
+    fifth_block_hash: str
+
+
 @router.get("/api/status")
 async def get_status():
     next_height = blockchain.height + 1 if blockchain else 1
@@ -66,8 +75,10 @@ async def get_status():
         "difficulty": current_diff,
         "next_difficulty": next_diff,
         "next_prune_in": PRUNE_INTERVAL - (blockchain.height % PRUNE_INTERVAL) if blockchain else PRUNE_INTERVAL,
+        "prune_interval": PRUNE_INTERVAL,
         "is_pruning_height_next": blockchain.is_pruning_height(next_height) if blockchain else False,
         "mining_active": _mining_active,
+        "mining_enabled": MINING_ENABLED,
         "chain_length": len(blockchain.chain) if blockchain else 0,
         "latest_checkpoint_height": (blockchain.latest_checkpoint(blockchain.chain).index if blockchain and blockchain.latest_checkpoint(blockchain.chain) else None),
         "archive_enabled": blockchain.archive_enabled if blockchain else False,
@@ -198,6 +209,29 @@ async def get_archive_status():
     return blockchain.archive_status()
 
 
+@router.post("/api/archive/toggle")
+async def set_archive_status(req: ArchiveToggleRequest):
+    return blockchain.set_archive_enabled(req.enabled)
+
+
+@router.post("/api/message-rewards/calculate")
+async def calculate_message_reward(req: RewardCalculatorRequest):
+    try:
+        completion_hash = req.completion_block_hash.strip().lower()
+        fifth_hash = req.fifth_block_hash.strip().lower()
+        material = derive_reward_material(completion_hash, fifth_hash)
+        return {
+            "completion_block_hash": completion_hash,
+            "fifth_block_hash": fifth_hash,
+            "derived_address": material["address"],
+            "public_key": material["public_key"],
+            "private_key": material["private_key"],
+            "warning": "This private key is publicly derivable by anyone with these two hashes. Anyone can spend the 500 OG once issued.",
+        }
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/api/archive/download")
 async def download_archive():
     # Export only. This endpoint is deliberately not used by P2P synchronization.
@@ -305,6 +339,8 @@ async def receive_block(block_data: dict):
 
 @router.post("/api/mine")
 async def mine_once():
+    if not MINING_ENABLED:
+        raise HTTPException(status_code=403, detail="Mining is disabled by MINING_ENABLED=false")
     if blockchain.recovery_required:
         raise HTTPException(status_code=503, detail="Mining is disabled until node recovery completes")
     """Mine a single block (kept for compatibility)."""
@@ -343,6 +379,8 @@ async def _continuous_mine_loop():
 
 @router.post("/api/mining/start")
 async def start_mining():
+    if not MINING_ENABLED:
+        raise HTTPException(status_code=403, detail="Mining is disabled by MINING_ENABLED=false")
     if blockchain.recovery_required:
         raise HTTPException(status_code=503, detail="Mining is disabled until node recovery completes")
     global _mining_task, _mining_active
