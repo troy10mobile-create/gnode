@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
+from fastapi import Query
 import asyncio
 
 from app.blockchain.models import Block, Transaction
@@ -9,7 +10,9 @@ from app.blockchain.chain import Blockchain
 from app.wallet.wallet import Wallet
 from app.network.p2p import PeerManager
 from app.network.discovery import DiscoveryClient
-from app.config import PRUNE_INTERVAL, INITIAL_DIFFICULTY
+from app.config import PRUNE_INTERVAL, INITIAL_DIFFICULTY, COINBASE_MATURITY, APP_VERSION
+from app.blockchain.message_protocol import (DEFINITION, DEFINITION_SHA256, expected_message_through, words_for_height, FINAL_MESSAGE_HEIGHT, STATEMENT_RECORDS)
+from app.blockchain.message_rewards import event_for_statement, derive_reward_material, REWARD_AMOUNT as MESSAGE_REWARD_AMOUNT, KEY_DELAY, ISSUANCE_DELAY
 
 router = APIRouter()
 
@@ -43,10 +46,19 @@ async def get_status():
     current_diff = blockchain.get_current_difficulty() if blockchain else INITIAL_DIFFICULTY
     next_diff = blockchain.calculate_next_difficulty() if blockchain else INITIAL_DIFFICULTY
     return {
-        "service": "Blockchain Node",
-        "version": "0.3.0",
+        "service": "OGENESIS Node",
+        "currency_name": "OGENESIS",
+        "currency_symbol": "OG",
+        "total_supply": round(sum(blockchain.balances.values()), 8) if blockchain and not blockchain.recovery_required else None,
+        "version": APP_VERSION,
         "address": wallet.address if wallet else None,
-        "balance": blockchain.get_balance(wallet.address) if wallet and blockchain else 0,
+        "balance": (None if blockchain and blockchain.recovery_required else blockchain.get_balance(wallet.address)) if wallet and blockchain else None,
+        "spendable_balance": (None if blockchain and blockchain.recovery_required else blockchain.get_spendable_balance(wallet.address)) if wallet and blockchain else None,
+        "immature_coinbase_balance": (None if blockchain and blockchain.recovery_required else blockchain.immature_coinbase_balance(wallet.address)) if wallet and blockchain else None,
+        "coinbase_maturity": COINBASE_MATURITY,
+        "coinbase_maturity_activation_height": blockchain.coinbase_maturity_activation_height(blockchain.chain) if blockchain else None,
+        "state_status": "recovery_required" if blockchain and blockchain.recovery_required else "ready",
+        "recovery_reason": blockchain.recovery_reason if blockchain else "",
         "height": blockchain.height if blockchain else 0,
         "peers": len(peer_manager.peers) if peer_manager else 0,
         "pending_transactions": len(blockchain.pending_transactions) if blockchain else 0,
@@ -59,7 +71,77 @@ async def get_status():
         "chain_length": len(blockchain.chain) if blockchain else 0,
         "latest_checkpoint_height": (blockchain.latest_checkpoint(blockchain.chain).index if blockchain and blockchain.latest_checkpoint(blockchain.chain) else None),
         "archive_enabled": blockchain.archive_enabled if blockchain else False,
+        "message_protocol": "ogenesis-progressive-message-v1",
+        "message_definition_sha256": DEFINITION_SHA256,
+        "message_final_height": FINAL_MESSAGE_HEIGHT,
     }
+
+
+@router.get("/api/messages")
+async def get_messages():
+    height = blockchain.height if blockchain else 0
+    return {"definition_sha256": DEFINITION_SHA256, "final_height": FINAL_MESSAGE_HEIGHT,
+            "revealed_text": expected_message_through(height),
+            "next_height_words": words_for_height(height + 1),
+            "statements": DEFINITION["statements"]}
+
+
+@router.get("/api/message-rewards")
+async def get_message_rewards():
+    height = blockchain.height if blockchain else 0
+    issued = {int(e["statement_id"]): e for e in (blockchain.message_reward_events if blockchain else [])}
+    rewards = []
+    for statement in STATEMENT_RECORDS:
+        sid = int(statement["statement_id"])
+        saved = issued.get(sid)
+        event = event_for_statement(statement, blockchain.chain) if blockchain else None
+        if saved:
+            material = derive_reward_material(saved["completion_block_hash"], saved["fifth_block_hash"])
+            event = {**saved, **material,
+                     "key_available_height": int(saved["key_available_height"]),
+                     "issuance_height": int(saved["issuance_height"])}
+        if event:
+            key_ready = height >= int(event["key_available_height"])
+            item = {k: v for k, v in event.items() if k not in ("private_key", "public_key")}
+            item.update({"status": "issued" if saved else ("claim_key_available" if key_ready else "waiting_for_hashes"),
+                         "issued": bool(saved), "reward_txid": saved.get("reward_txid") if saved else None})
+            if key_ready:
+                item["private_key"] = event["private_key"]
+                item["public_key"] = event["public_key"]
+        else:
+            completion_height = int(statement["completion_height"])
+            completion_exists = any(b.index == completion_height for b in (blockchain.chain if blockchain else []))
+            item = {"statement_id": sid, "completion_height": completion_height,
+                    "key_available_height": completion_height + KEY_DELAY,
+                    "issuance_height": completion_height + ISSUANCE_DELAY,
+                    "amount": MESSAGE_REWARD_AMOUNT,
+                    "status": "waiting_for_h5_block" if completion_exists else "waiting_for_completion_block",
+                    "issued": False, "derived_address": None}
+        rewards.append(item)
+    return {"currency": "OG", "amount_per_statement": MESSAGE_REWARD_AMOUNT,
+            "total_scheduled_issuance": len(STATEMENT_RECORDS) * MESSAGE_REWARD_AMOUNT,
+            "height": height, "rewards": rewards,
+            "key_derivation": "SHA-256 domain-separated derivation from completion block hash and H+5 block hash; the resulting private key is public by design."}
+
+
+@router.get("/api/blocks")
+async def get_blocks(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0), q: Optional[str] = None):
+    return blockchain.blocks_page(limit=limit, offset=offset, query=q)
+
+
+@router.get("/api/block/{identifier}")
+async def get_block(identifier: str):
+    block = blockchain.get_block(identifier)
+    if not block:
+        raise HTTPException(status_code=404, detail="Block not found in retained chain or local archive")
+    return block
+
+
+@router.get("/api/address/{address}")
+async def get_address(address: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    if blockchain.recovery_required:
+        raise HTTPException(status_code=503, detail="Address state unavailable during recovery")
+    return blockchain.address_overview(address, limit=limit, offset=offset)
 
 
 @router.get("/api/mempool")
@@ -73,6 +155,34 @@ async def get_mempool():
 @router.get("/api/chain")
 async def get_chain():
     return blockchain.get_chain_dict()
+
+
+@router.get("/api/transactions")
+async def get_transactions(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    address: Optional[str] = None,
+):
+    return blockchain.transaction_history(limit=limit, offset=offset, address=address)
+
+
+@router.get("/api/transaction/{txid}")
+async def get_transaction(txid: str):
+    transaction = blockchain.get_transaction(txid)
+    if not transaction:
+        raise HTTPException(status_code=404, detail=(
+            "Transaction not found in retained history or this node's local archive. "
+            "Older history may be unavailable if archival was disabled."
+        ))
+    return transaction
+
+
+@router.get("/api/snapshot/previous")
+async def get_previous_snapshot():
+    snapshot = blockchain._read_previous_snapshot()
+    if not snapshot:
+        raise HTTPException(status_code=404, detail="No previous checkpoint snapshot available")
+    return snapshot
 
 
 @router.get("/api/snapshot")
@@ -99,14 +209,25 @@ async def download_archive():
 
 @router.get("/api/balance/{address}")
 async def get_balance(address: str):
-    return {"address": address, "balance": blockchain.get_balance(address)}
+    if blockchain.recovery_required:
+        raise HTTPException(status_code=503, detail="Balance unavailable while node recovery is required")
+    return {
+        "address": address,
+        "balance": blockchain.get_balance(address),
+        "spendable_balance": blockchain.get_spendable_balance(address),
+        "immature_coinbase_balance": blockchain.immature_coinbase_balance(address),
+        "coinbase_maturity": COINBASE_MATURITY,
+    }
 
 
 @router.get("/api/wallet")
 async def get_wallet():
     return {
         "address": wallet.address,
-        "balance": blockchain.get_balance(wallet.address),
+        "balance": None if blockchain.recovery_required else blockchain.get_balance(wallet.address),
+        "spendable_balance": None if blockchain.recovery_required else blockchain.get_spendable_balance(wallet.address),
+        "immature_coinbase_balance": None if blockchain.recovery_required else blockchain.immature_coinbase_balance(wallet.address),
+        "coinbase_maturity": COINBASE_MATURITY,
     }
 
 
@@ -117,6 +238,7 @@ async def receive_transaction(tx_data: dict):
         if not Wallet.verify_transaction(tx):
             raise HTTPException(status_code=400, detail="Invalid signature")
         if blockchain.add_transaction(tx):
+            await peer_manager.broadcast_transaction(tx)
             return {"status": "accepted", "txid": tx.txid}
         raise HTTPException(status_code=400, detail="Transaction rejected")
     except Exception as e:
@@ -125,10 +247,16 @@ async def receive_transaction(tx_data: dict):
 
 @router.post("/api/send")
 async def send_transaction(req: SendTxRequest):
+    if blockchain.recovery_required:
+        raise HTTPException(status_code=503, detail="Sending is disabled until node recovery completes")
     if req.amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be positive")
-    if blockchain.get_balance(wallet.address) < req.amount:
-        raise HTTPException(status_code=400, detail="Insufficient balance")
+    if blockchain.get_spendable_balance(wallet.address) < req.amount:
+        raise HTTPException(status_code=400, detail=(
+            f"Insufficient spendable balance. Coinbase rewards are locked for "
+            f"{COINBASE_MATURITY} blocks; spendable balance is "
+            f"{blockchain.get_spendable_balance(wallet.address):.8f}."
+        ))
 
     tx = wallet.create_transaction(req.recipient, req.amount)
     if blockchain.add_transaction(tx):
@@ -145,6 +273,8 @@ async def receive_block(block_data: dict):
             index=block_data["index"],
             timestamp=block_data["timestamp"],
             previous_timestamp=block_data.get("previous_timestamp"),
+            parent_previous_timestamp=block_data.get("parent_previous_timestamp"),
+            parent_difficulty=block_data.get("parent_difficulty"),
             transactions=txs,
             previous_hash=block_data["previous_hash"],
             nonce=block_data["nonce"],
@@ -154,10 +284,16 @@ async def receive_block(block_data: dict):
             snapshot_root=block_data.get("snapshot_root", ""),
             snapshot_accounts=block_data.get("snapshot_accounts", 0),
             cumulative_work=block_data.get("cumulative_work", 0),
+            coinbase_maturity_activation_height=block_data.get("coinbase_maturity_activation_height"),
+            coinbase_maturity_blocks=block_data.get("coinbase_maturity_blocks"),
+            message_words=block_data.get("message_words", []),
+            message_root=block_data.get("message_root", ""),
+            message_reward_root=block_data.get("message_reward_root", ""),
         )
 
         if blockchain.apply_block(block):
             print(f"[Node] Accepted block #{block.index} from peer")
+            await peer_manager.broadcast_block(block)
             return {"status": "accepted"}
         else:
             # Maybe we are behind — try a sync
@@ -169,6 +305,8 @@ async def receive_block(block_data: dict):
 
 @router.post("/api/mine")
 async def mine_once():
+    if blockchain.recovery_required:
+        raise HTTPException(status_code=503, detail="Mining is disabled until node recovery completes")
     """Mine a single block (kept for compatibility)."""
     if not blockchain:
         raise HTTPException(status_code=500, detail="Blockchain not ready")
@@ -205,6 +343,8 @@ async def _continuous_mine_loop():
 
 @router.post("/api/mining/start")
 async def start_mining():
+    if blockchain.recovery_required:
+        raise HTTPException(status_code=503, detail="Mining is disabled until node recovery completes")
     global _mining_task, _mining_active
     if _mining_active:
         return {"status": "already_mining"}
