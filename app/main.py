@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
     print("[Node] Shutting down...")
 
 
-app = FastAPI(title="OGENESIS Node", version="0.7.0", lifespan=lifespan)
+app = FastAPI(title="OGENESIS Node", version="0.7.1", lifespan=lifespan)
 
 # Mount static assets and browser interface
 static_dir = Path(__file__).parent.parent / "static"
