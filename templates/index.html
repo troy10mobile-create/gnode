@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101827">
-  <title>Genesis Node · Dashboard</title>
+  <title>OGENESIS Node · Dashboard</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/"><span class="brand-mark">G</span><span>GENESIS <small>NODE</small></span></a>
+    <a class="brand" href="/"><span class="brand-mark">O</span><span>OGENESIS <small>NODE</small></span></a>
     <div class="connection"><span class="pulse" id="status-dot"></span><span id="network-label">Connecting to node…</span></div>
   </header>
 
@@ -18,6 +18,8 @@
       <div><p class="eyebrow">YOUR NODE · LIVE OVERVIEW</p><h1>Blockchain dashboard</h1><p class="muted">Your node's wallet, mining activity and local view of the network.</p></div>
       <button class="button button-secondary" id="refresh-btn" type="button">↻ Refresh</button>
     </section>
+
+    <div class="notice error" id="recovery-banner" role="alert" hidden></div>
 
     <section class="stats-grid" aria-label="Network statistics">
       <article class="stat-card"><span class="stat-label">BLOCK HEIGHT</span><strong id="height">—</strong><span class="stat-foot">Blocks in local chain</span></article>
@@ -30,7 +32,8 @@
       <article class="panel wallet-panel">
         <div class="panel-heading"><div><p class="eyebrow">NODE WALLET</p><h2>Wallet overview</h2></div><span class="tag">LOCAL WALLET</span></div>
         <p class="balance-label">Confirmed balance</p>
-        <div class="balance"><strong id="balance">—</strong><span>GEN</span></div>
+        <div class="balance"><strong id="balance">—</strong><span>OG</span></div>
+        <p class="hint" id="coinbase-lock-info">Spendable: — · Immature mining rewards: —</p>
         <p class="address-label">WALLET ADDRESS</p>
         <div class="address-box"><code id="address">Loading address…</code><button class="icon-button" id="copy-address" title="Copy address" aria-label="Copy wallet address">Copy</button></div>
         <p class="hint">This is the wallet stored by this node. Keep access to the node's wallet backup safe.</p>
@@ -42,7 +45,7 @@
           <label for="recipient">Recipient address</label>
           <input id="recipient" name="recipient" type="text" placeholder="Enter destination address" autocomplete="off" required>
           <label for="amount">Amount</label>
-          <div class="amount-wrap"><input id="amount" name="amount" type="number" min="0.00000001" step="any" placeholder="0.00" required><span>GEN</span></div>
+          <div class="amount-wrap"><input id="amount" name="amount" type="number" min="0.00000001" step="any" placeholder="0.00" required><span>OG</span></div>
           <button class="button button-primary full" id="send-btn" type="submit">Send transaction <span>→</span></button>
         </form>
         <div class="notice" id="send-notice" role="status" hidden></div>
@@ -73,10 +76,42 @@
     </section>
 
     <section class="panel explorer-panel">
-      <div class="panel-heading"><div><p class="eyebrow">LOCAL BLOCKCHAIN</p><h2>Recent blocks</h2></div><span class="tag">MINI EXPLORER</span></div>
+      <div class="panel-heading"><div><p class="eyebrow">LOCAL BLOCKCHAIN</p><h2>Recent blocks</h2></div><span class="tag">BLOCK EXPLORER</span></div>
       <div class="table-wrap"><table><thead><tr><th>HEIGHT</th><th>BLOCK HASH</th><th>TRANSACTIONS</th><th>TIME</th></tr></thead><tbody id="blocks-body"><tr><td colspan="4" class="empty">Loading blockchain…</td></tr></tbody></table></div>
     </section>
-    <footer><span>GENESIS NODE · EXPERIMENTAL BLOCKCHAIN</span><span id="last-updated">Not yet updated</span></footer>
+    <section class="panel explorer-panel">
+      <div class="panel-heading"><div><p class="eyebrow">BLOCKCHAIN EXPLORER</p><h2>Search blocks</h2></div><span class="tag" id="block-total">LOADING</span></div>
+      <form id="block-search-form" class="explorer-search"><input id="block-query" type="search" placeholder="Block height or full / partial block hash"><button class="button button-secondary" type="submit">Search</button><button class="button button-secondary" id="clear-block-search" type="button">Clear</button></form>
+      <div class="table-wrap"><table><thead><tr><th>HEIGHT</th><th>BLOCK HASH</th><th>TRANSACTIONS</th><th>TIME</th><th>SOURCE</th></tr></thead><tbody id="all-blocks-body"><tr><td colspan="5" class="empty">Loading blocks…</td></tr></tbody></table></div>
+      <div class="explorer-pager"><button class="button button-secondary" id="blocks-newer" type="button" disabled>Newer</button><span id="blocks-page-label">Page 1</span><button class="button button-secondary" id="blocks-older" type="button">Older</button></div>
+      <p class="hint">A pruned node can show retained blocks. Complete older block history is available only if this node kept a complete local archive; archive records are clearly labelled.</p>
+    </section>
+
+    <section class="panel explorer-panel">
+      <div class="panel-heading"><div><p class="eyebrow">ADDRESS EXPLORER</p><h2>Look up an address</h2></div><span class="tag">ACCOUNT HISTORY</span></div>
+      <form id="address-search-form" class="explorer-search"><input id="address-query" type="search" placeholder="Paste an OGENESIS address" required><button class="button button-secondary" type="submit">Look up</button></form>
+      <div id="address-result" class="address-result"><p class="empty">Enter an address to view its current balance and transaction activity.</p></div>
+    </section>
+
+    <section class="panel explorer-panel">
+      <div class="panel-heading"><div><p class="eyebrow">MESSAGE REWARDS</p><h2>OGENESIS statement rewards</h2></div><span class="tag">500 OG EACH</span></div>
+      <p class="hint">For each completed statement, the reward address is derived from the completion block hash and the hash five blocks later. The private key becomes publicly calculable at H+5. Issuance occurs at H+10. Anyone can calculate it; this is deliberately not secret.</p>
+      <div class="table-wrap"><table><thead><tr><th>STATEMENT</th><th>COMPLETION</th><th>KEY AVAILABLE</th><th>ISSUANCE</th><th>STATUS</th><th>REWARD ADDRESS / KEY</th></tr></thead><tbody id="message-rewards-body"><tr><td colspan="6" class="empty">Loading reward schedule…</td></tr></tbody></table></div>
+    </section>
+
+    <section class="panel explorer-panel">
+      <div class="panel-heading"><div><p class="eyebrow">TRANSACTION EXPLORER</p><h2>Confirmed transaction history</h2></div><span class="tag" id="tx-history-tag">LOADING</span></div>
+      <p class="hint" id="tx-history-note">Click any transaction hash to inspect its details. Older history is available only if this node kept its optional local archive.</p>
+      <form id="transaction-search-form" class="explorer-search"><input id="transaction-query" type="search" placeholder="Search exact transaction ID"><button class="button button-secondary" type="submit">Find transaction</button></form>
+      <div class="table-wrap"><table><thead><tr><th>TRANSACTION HASH</th><th>FROM</th><th>TO</th><th>AMOUNT</th><th>BLOCK</th><th>CONFIRMATIONS</th></tr></thead><tbody id="transactions-body"><tr><td colspan="6" class="empty">Loading transactions…</td></tr></tbody></table></div>
+      <div style="text-align:center;margin-top:14px"><button class="button button-secondary" id="load-older-tx" type="button" hidden>Load older transactions</button></div>
+    </section>
+
+    <dialog id="transaction-dialog" class="tx-dialog">
+      <div class="tx-dialog-head"><div><p class="eyebrow" id="detail-eyebrow">EXPLORER DETAILS</p><h2 id="detail-title">Details</h2></div><button class="icon-button" id="close-tx-dialog" type="button">Close</button></div>
+      <div id="transaction-details" class="tx-details"><p class="empty">Select a transaction.</p></div>
+    </dialog>
+    <footer><span>OGENESIS NODE · EXPERIMENTAL BLOCKCHAIN</span><span id="last-updated">Not yet updated</span></footer>
   </main>
   <script src="/static/app.js" defer></script>
 </body>
