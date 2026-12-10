@@ -12,8 +12,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 # Network
 DISCOVERY_URL = os.getenv("DISCOVERY_URL", "").rstrip("/")
 NETWORK_SECRET = os.getenv("NETWORK_SECRET", "dev-secret-change-me")
-NETWORK_ID = os.getenv("NETWORK_ID", "mainnet")
-APP_VERSION = os.getenv("APP_VERSION", "0.3.0")
+NETWORK_ID = os.getenv("NETWORK_ID", "OGENESIS-TEST")
+APP_VERSION = os.getenv("APP_VERSION", "0.7.0-ogenesis-rewards-explorer")
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").rstrip("/")
 
 # Ports
@@ -38,7 +38,7 @@ MIN_SNAPSHOT_BALANCE = 0.00000001
 ARCHIVE_HISTORY = os.getenv("ARCHIVE_HISTORY", "false").lower() == "true"
 
 # Coinbase maturity (blocks before coinbase can be spent)
-COINBASE_MATURITY = 5
+COINBASE_MATURITY = max(1, int(os.getenv("COINBASE_MATURITY", "5")))
 
 # Genesis
 GENESIS_TIMESTAMP = 1231006505
