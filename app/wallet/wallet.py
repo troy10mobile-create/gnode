@@ -73,12 +73,33 @@ class Wallet:
         return tx
 
     @staticmethod
+    def address_from_public_key_hex(public_key_hex: str) -> str:
+        pub_bytes = bytes.fromhex(public_key_hex)
+        sha = hashlib.sha256(pub_bytes).digest()
+        ripe = hashlib.new("ripemd160", sha).digest()
+        versioned = b"\x00" + ripe
+        checksum = hashlib.sha256(hashlib.sha256(versioned).digest()).digest()[:4]
+        return base58.b58encode(versioned + checksum).decode()
+
+    @staticmethod
     def verify_transaction(tx: Transaction) -> bool:
         if tx.sender == "COINBASE":
-            return True
-        if not tx.signature or not tx.public_key:
+            # Coinbase validity (position and exact subsidy) is a block-level rule.
+            return not tx.signature and not tx.public_key
+        if not tx.signature or not tx.public_key or not tx.txid:
             return False
         try:
+            # The public key must actually derive the claimed sender address.
+            if Wallet.address_from_public_key_hex(tx.public_key) != tx.sender:
+                return False
+            # Recompute the transaction ID instead of trusting a peer-supplied one.
+            expected = Transaction(
+                sender=tx.sender, recipient=tx.recipient, amount=tx.amount,
+                timestamp=tx.timestamp, signature=tx.signature,
+                public_key=tx.public_key,
+            ).compute_txid()
+            if expected != tx.txid:
+                return False
             vk = ecdsa.VerifyingKey.from_string(bytes.fromhex(tx.public_key), curve=ecdsa.SECP256k1)
             return vk.verify(bytes.fromhex(tx.signature), tx.txid.encode())
         except Exception:
